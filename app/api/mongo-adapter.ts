@@ -57,7 +57,7 @@ export async function createTripDetails({
 export async function getUserTrips(): Promise<any[]> {
   try {
     const response = await axios.get('/api/trips/user');
-    console.log('User trips fetched successfully:', response.data);
+    // console.log('User trips fetched successfully:', response.data);
     return response.data;
   } catch (error) {
     console.error('Error fetching user trips:', error);
