@@ -110,22 +110,22 @@ const MONTHLY_PLAN = 'monthly';
 export async function POST(request: NextRequest) {
     const { messages, isFinal } = await request.json();
     const session = await auth();
-    
+
     // Check if user is authenticated
     if (!session?.user) {
-        return NextResponse.json({ 
-            resp: "You need to be logged in to use this feature.", 
-            ui: "auth" 
+        return NextResponse.json({
+            resp: "You need to be logged in to use this feature.",
+            ui: "auth"
         }, { status: 401 });
     }
-    
+
     try {
         // Connect to MongoDB
         await dbConnect();
-        
+
         // Get or create user in our database
         let dbUser = await User.findOne({ email: session.user.email });
-        
+
         if (!dbUser) {
             // Create new user if not found
             dbUser = await User.create({
@@ -137,12 +137,12 @@ export async function POST(request: NextRequest) {
                 lastRequestDate: new Date()
             });
         }
-        
+
         // Calculate daily requests for free tier users
         if (dbUser.subscription !== MONTHLY_PLAN) {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-            
+
             // Check if last request was from a previous day
             if (!dbUser.lastRequestDate || dbUser.lastRequestDate < today) {
                 // Reset counter for a new day
@@ -152,17 +152,17 @@ export async function POST(request: NextRequest) {
                 });
                 dbUser.requestsCount = 0;
             }
-            
+
             // Check if user has exceeded daily limit for final trip generation
             // Trip generations (isFinal=true) cost more tokens than regular chat
             if (isFinal && dbUser.requestsCount >= FREE_TIER_DAILY_LIMIT) {
-                return NextResponse.json({ 
-                    resp: "You have reached your free tier daily limit for trip generation. Please upgrade to a premium plan for unlimited access.", 
-                    ui: "limit" 
+                return NextResponse.json({
+                    resp: "You have reached your free tier daily limit for trip generation. Please upgrade to a premium plan for unlimited access.",
+                    ui: "limit"
                 });
             }
         }
-        
+
         // If this is a final trip generation request and the request is allowed,
         // increment the user's request count
         if (isFinal) {
@@ -170,19 +170,19 @@ export async function POST(request: NextRequest) {
                 $inc: { requestsCount: 1 },
                 lastRequestDate: new Date()
             });
-    }
-    
-    // Convert messages to Gemini format (only 'user' and 'model' roles allowed)
+        }
+
+        // Convert messages to Gemini format (only 'user' and 'model' roles allowed)
         const geminiMessages = [];
-        
+
         // Add system prompt as first user message if it's the first message
         if (messages.length === 1 || (messages.length > 0 && messages[0].role === 'user')) {
             // First message - prepend system prompt to first user message
             geminiMessages.push({
                 role: 'user',
-                parts: [{ text: isFinal? FINAL_PROMPT : systemPrompt + '\n\nUser: ' + messages[0].content }]
+                parts: [{ text: isFinal ? FINAL_PROMPT : systemPrompt + '\n\nUser: ' + messages[0].content }]
             });
-            
+
             // Add remaining messages with proper role conversion
             for (let i = 1; i < messages.length; i++) {
                 const role = messages[i].role === 'assistant' ? 'model' : 'user';
@@ -201,17 +201,17 @@ export async function POST(request: NextRequest) {
                 });
             }
         }
-        
+
         // console.log('Gemini formatted messages:', JSON.stringify(geminiMessages));
-        
+
         const response = await genAI.models.generateContent({
             model: 'gemini-2.5-flash',
             contents: geminiMessages
         });
-        
+
         const responseText = response.text;
         // console.log('Raw Gemini response:', responseText);
-        
+
         if (!responseText) {
             throw new Error('No response received from AI model');
         }
@@ -235,22 +235,22 @@ export async function POST(request: NextRequest) {
                 throw new Error('Failed to extract valid JSON from response');
             }
         }
-        
+
         // Ensure we have the expected response format
         if (!jsonResponse.resp) {
             console.error('Missing resp field in response:', jsonResponse);
             jsonResponse.resp = "I'm sorry, I couldn't generate a proper response. Please try again.";
         }
-        
+
         // Ensure UI field is present and valid
         if (!jsonResponse.ui || !['groupSize', 'budget', 'TripDuration', 'final', ''].includes(jsonResponse.ui)) {
             jsonResponse.ui = '';
         }
-        
+
         return NextResponse.json(jsonResponse);
     } catch (error: any) {
         console.error('Error in AI model route:', error);
-        
+
         // Determine if it's a rate limit or quota issue
         if (error.message?.includes('quota') || error.response?.status === 429) {
             return NextResponse.json({
@@ -259,7 +259,7 @@ export async function POST(request: NextRequest) {
                 error: 'Rate limit or quota exceeded'
             }, { status: 429 });
         }
-        
+
         // Handle network errors
         if (error.code === 'ECONNRESET' || error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
             return NextResponse.json({
@@ -268,7 +268,7 @@ export async function POST(request: NextRequest) {
                 error: 'Network error: ' + error.code
             }, { status: 503 });
         }
-        
+
         // Handle Gemini API specific errors
         if (error.response?.data?.error) {
             const errorMessage = error.response.data.error.message || 'Unknown Gemini API error';
@@ -279,7 +279,7 @@ export async function POST(request: NextRequest) {
                 error: errorMessage
             }, { status: error.response.status || 500 });
         }
-        
+
         // Generic error fallback
         return NextResponse.json({
             resp: "I'm sorry, there was an error processing your request. Please try again later.",
